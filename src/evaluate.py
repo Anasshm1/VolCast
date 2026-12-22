@@ -39,10 +39,15 @@ def diebold_mariano_test(e1: np.ndarray, e2: np.ndarray, h: int = 1):
 
     Retourne (statistique DM, p-value). DM < 0 -> modèle 1 plus précis en moyenne.
     p_value < 0.05 -> différence statistiquement significative.
+
+    h : horizon de prédiction. Les cibles à h jours se chevauchent, donc les erreurs sont
+    corrélées jusqu'au décalage h-1 : la variance en tient compte (Diebold & Mariano, 1995).
     """
     d = np.abs(e1) - np.abs(e2)
     mean_d = np.mean(d)
-    var_d = np.var(d, ddof=1)
+    centered = d - mean_d
+    autocovariances = [np.sum(centered[k:] * centered[:len(d) - k]) / len(d) for k in range(h)]
+    var_d = autocovariances[0] + 2 * sum(autocovariances[1:])
 
     dm_stat = mean_d / np.sqrt(var_d / len(d))
     p_value = 2 * (1 - stats.norm.cdf(np.abs(dm_stat)))

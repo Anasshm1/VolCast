@@ -2,8 +2,11 @@
 run_pipeline.py — Reproduit l'ensemble du projet VolCast en une seule commande.
 
 Usage :
-    python run_pipeline.py
+    python run_pipeline.py          # résultats du README (graine 42)
+    python run_pipeline.py 1        # autre graine aléatoire pour le LSTM
 """
+
+import sys
 
 import torch
 
@@ -14,15 +17,18 @@ from src.data_prep import (
     split_train_test,
 )
 from src.evaluate import compare_models, diebold_mariano_test
-from src.models import VolLSTM, naive_predict, fit_garch, predict_lstm, train_lstm
+from src.models import VolLSTM, fit_garch_fixed_on_full_series, predict_lstm, train_lstm
 
 WINDOW_SIZE = 20
 CUTOFF_DATE = "2020-01-01"
+HORIZON = 5  # jours prédits
+END_DATE = "2026-10-06"  # fixée pour que les résultats publiés soient reproductibles
 
 
 def main():
+    torch.manual_seed(int(sys.argv[1]) if len(sys.argv) > 1 else 42)
     print("1. Téléchargement et préparation des données...")
-    prices = download_prices("^GSPC", start="2000-01-01")
+    prices = download_prices("^GSPC", start="2000-01-01", end=END_DATE)
     df_clean = build_clean_dataset(prices)
     train, test = split_train_test(df_clean, cutoff_date=CUTOFF_DATE)
     print(f"   Train : {len(train)} lignes | Test : {len(test)} lignes")
@@ -35,8 +41,8 @@ def main():
     y_train_t = torch.tensor(y_train, dtype=torch.float32)
     X_test_t = torch.tensor(X_test, dtype=torch.float32).unsqueeze(-1)
 
-    print("\n3. Entraînement de GARCH(1,1)...")
-    res_garch = fit_garch(df_clean["Log-Return"])
+    print("\n3. Entraînement de GARCH(1,1) sur le train uniquement...")
+    res_garch = fit_garch_fixed_on_full_series(train["Log-Return"], df_clean["Log-Return"])
     df_clean["Vol_GARCH_1d"] = res_garch.conditional_volatility / 100
 
     print("\n4. Entraînement du LSTM...")
@@ -61,10 +67,12 @@ def main():
     e_garch = y_true - predictions["GARCH(1,1)"]
     e_lstm = y_true - predictions["LSTM (PyTorch)"]
 
-    dm_gl, p_gl = diebold_mariano_test(e_garch, e_lstm)
-    dm_gn, p_gn = diebold_mariano_test(e_garch, e_naive)
+    dm_gl, p_gl = diebold_mariano_test(e_garch, e_lstm, h=HORIZON)
+    dm_gn, p_gn = diebold_mariano_test(e_garch, e_naive, h=HORIZON)
     print(f"GARCH vs LSTM     -> DM={dm_gl:.4f} | p-value={p_gl:.6f}")
     print(f"GARCH vs Baseline -> DM={dm_gn:.4f} | p-value={p_gn:.6f}")
+    dm_ln, p_ln = diebold_mariano_test(e_lstm, e_naive, h=HORIZON)
+    print(f"LSTM vs Baseline  -> DM={dm_ln:.4f} | p-value={p_ln:.6f}")
 
 
 if __name__ == "__main__":

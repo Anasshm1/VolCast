@@ -10,9 +10,9 @@ import pandas as pd
 import yfinance as yf
 
 
-def download_prices(ticker: str = "^GSPC", start: str = "2000-01-01") -> pd.Series:
+def download_prices(ticker: str = "^GSPC", start: str = "2000-01-01", end: str | None = None) -> pd.Series:
     """Télécharge les prix de clôture ajustés pour un ticker donné."""
-    df = yf.download(ticker, start=start, auto_adjust=True)
+    df = yf.download(ticker, start=start, end=end, auto_adjust=True)
     return df["Close"].squeeze()
 
 

@@ -29,7 +29,7 @@ Prédire la **volatilité réalisée** du S&P 500 sur les 5 jours de bourse suiv
 | Modèle | Description |
 |---|---|
 | Baseline naïve | "volatilité de demain = volatilité d'aujourd'hui" |
-| GARCH(1,1) | `mean='Zero'`, estimé sur les rendements journaliers |
+| GARCH(1,1) | `mean='Zero'`, estimé sur les rendements du train uniquement, paramètres fixes ensuite |
 | LSTM | `hidden_size=32`, séquences de 20 jours, PyTorch, 50 epochs |
 
 ## Résultats — out-of-sample (test, 2020-2026)
@@ -37,32 +37,38 @@ Prédire la **volatilité réalisée** du S&P 500 sur les 5 jours de bourse suiv
 | Modèle | MAE | RMSE | Amélioration vs Naïve |
 |---|---|---|---|
 | Baseline Naïve | 0.004497 | 0.006997 | — |
-| **GARCH(1,1)** | **0.004128** | **0.006581** | **+8.2 %** |
-| LSTM (PyTorch) | 0.004462 | 0.007263 | +0.8 % |
+| **GARCH(1,1)** | **0.004139** | **0.006626** | **+7.9 %** |
+| LSTM (PyTorch), graine 42 | 0.004316 | 0.006880 | +4.0 % |
+
+Selon la graine aléatoire (42, 1, 2), le gain du LSTM varie de +2.5 % à +6.9 %.
 
 ### Test de Diebold-Mariano (significativité statistique)
 
+Les cibles à 5 jours se chevauchent : la variance du test tient compte de la corrélation des erreurs (h = 5).
+
 | Comparaison | Statistique DM | p-value | Conclusion |
 |---|---|---|---|
-| GARCH vs LSTM | -3.94 | 0.000081 | GARCH significativement meilleur |
-| GARCH vs Baseline | -4.20 | 0.000027 | GARCH significativement meilleur |
+| GARCH vs Baseline | -2.23 | 0.026 | GARCH significativement meilleur |
+| GARCH vs LSTM (graines 42 / 1 / 2) | -1.14 / -0.30 / -1.27 | 0.25 / 0.77 / 0.20 | Différence non significative |
+| LSTM vs Baseline (graines 42 / 1 / 2) | -0.84 / -1.44 / -0.48 | 0.40 / 0.15 / 0.63 | Différence non significative |
+
+### Correction par rapport à la première version
+
+La première version annonçait « GARCH bat le LSTM, p = 0.000081 ». Deux erreurs : GARCH était estimé sur tout l'historique, test compris, et le test statistique supposait des erreurs indépendantes. Une fois corrigé, le gain de GARCH passe de 8.2 % à 7.9 % et son avance sur le LSTM n'est plus significative.
 
 ## Conclusion
 
-**GARCH(1,1) bat le LSTM sur ce problème**, de façon statistiquement significative. Le LSTM ne s'améliore que marginalement par rapport à la baseline naïve (+0.8 %), bien en-dessous de GARCH (+8.2 %).
-
-Ce résultat n'est pas un échec du projet — c'est exactement le type de conclusion honnête que la méthodologie visait à produire. Il rejoint d'ailleurs une partie de la littérature académique : sur de la volatilité journalière avec peu de variables d'entrée, les modèles économétriques classiques comme GARCH restent souvent compétitifs face à des réseaux de neurones simples, qui ont besoin de plus de données et de features pour exprimer leur avantage théorique.
+**GARCH(1,1) est le seul modèle qui bat la baseline de façon statistiquement significative.** Son erreur est la plus faible avec chaque graine testée, mais son avance sur le LSTM n'est pas prouvée. À performance comparable, GARCH reste préférable : plus simple, plus rapide et stable d'une exécution à l'autre.
 
 ## Limites
 
-- **GARCH estimé in-sample** (sur tout l'historique 2000-2026) plutôt que strictement sur le train — léger avantage méthodologique en sa faveur par rapport au LSTM, qui lui n'a vu que le train. Une ré-estimation stricte sur train uniquement (voir `guide_phases_5_a_8.md`, section 7.2) donnerait une comparaison encore plus rigoureuse.
+- **Paramètres GARCH fixes après 2019** : une ré-estimation glissante serait plus réaliste.
 - **LSTM univarié** : une seule variable d'entrée (le rendement journalier). Pas de volume, de VIX, ni d'autres indices.
 - **Période de test hétérogène** : COVID (2020), reprise, inflation 2022 — régimes très différents moyennés dans un seul score.
 - **Architecture LSTM simple** : une seule couche, pas de réglage fin des hyperparamètres (taille cachée, nombre d'epochs, dropout).
 
 ## Pistes d'amélioration
 
-- Ré-entraîner GARCH strictement sur le train pour une comparaison 100 % équitable
 - Ajouter des features au LSTM (volume, VIX, rendements d'autres indices)
 - Essayer GARCH avec rolling re-estimation (ré-ajustement glissant plutôt que paramètres fixes)
 - Explorer une architecture plus riche (LSTM multi-couches, GRU, ou Transformer léger)

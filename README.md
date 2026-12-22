@@ -1,68 +1,73 @@
 # VolCast
 
-**Prédiction de la volatilité du S&P 500 — comparaison rigoureuse Baseline naïve vs GARCH(1,1) vs LSTM**
+**Does an LSTM really forecast stock-market volatility better than simpler models?**
 
-Un modèle complexe (LSTM) bat-il vraiment des méthodes plus simples ? Ce projet répond à cette question par une évaluation statistiquement rigoureuse (test de Diebold-Mariano), plutôt que par une comparaison à l'œil.
+I compared three models on 26 years of S&P 500 data, with a strict time split and a statistical test. Short answer: no. A classic statistical model (GARCH) was the only one that reliably beat the simple baseline.
 
-## TL;DR — Résultats
+## Results
 
-| Modèle | MAE (out-of-sample) | Amélioration vs Naïve |
+Forecast of the volatility of the next 5 trading days, on data the models never saw (2020 to 2026):
+
+| Model | MAE | RMSE | Gain vs. baseline | Better than baseline? |
+|---|---|---|---|---|
+| Baseline (next week = last week) | 0.004497 | 0.006997 | | |
+| **GARCH(1,1)** | **0.004139** | **0.006626** | **+7.9%** | **Yes** (p = 0.026) |
+| LSTM (PyTorch), seed 42 | 0.004316 | 0.006880 | +4.0% | Not proven (p = 0.40) |
+
+The LSTM changes a lot with the random seed, so one run proves nothing:
+
+| Seed | LSTM gain vs. baseline | GARCH vs. LSTM |
 |---|---|---|
-| Baseline Naïve | 0.004497 | — |
-| **GARCH(1,1)** | **0.004128** | **+8.2 %** |
-| LSTM (PyTorch) | 0.004462 | +0.8 % |
+| 42 | +4.0% | p = 0.25 |
+| 1 | +6.9% | p = 0.77 |
+| 2 | +2.5% | p = 0.20 |
 
-**GARCH(1,1) bat le LSTM**, de façon statistiquement significative (Diebold-Mariano, p = 0.000081). Résultat cohérent avec une partie de la littérature : sur de la volatilité journalière avec peu de variables d'entrée, les modèles économétriques classiques restent compétitifs face à des réseaux de neurones simples.
+**Conclusion:** GARCH has the lowest error in every run, but its lead over the LSTM is not statistically significant. Since it is also simpler, faster and gives the same answer every time, it is the one I would use.
 
-## Pourquoi la volatilité, pas le prix
+## Two mistakes I fixed
 
-Le prix d'un actif suit une marche quasi aléatoire — essentiellement imprévisible. La volatilité, elle, présente un phénomène de *clustering* : les jours agités arrivent groupés. C'est ce qui rend le problème réellement apprenable.
+The first version of this project claimed that GARCH beat the LSTM with p < 0.001. That was wrong:
 
-## Méthode
+1. **Data leak.** GARCH was fitted on the whole history, test period included. It is now fitted on the training period only. Its gain went from 8.2% to 7.9%.
+2. **Overconfident test.** Two forecasts made a day apart share 4 of their 5 target days, so their errors are not independent. The Diebold-Mariano test now accounts for it, and the "p < 0.001" disappeared.
 
-1. **Données** — S&P 500 (`^GSPC`), quotidien, 2000-2026, via `yfinance`
-2. **Cible** — volatilité réalisée sur 5 jours futurs, jamais la volatilité du jour même
-3. **Split temporel strict** — train (2000-2019) / test (2020-2026)
-4. **3 modèles** entraînés et évalués sur exactement les mêmes données de test
-5. **Comparaison honnête** — test de Diebold-Mariano
+`tests/check_evaluation.py` checks both.
 
-Détail complet de la méthodologie : voir [`REPORT.md`](REPORT.md).
+## Method
 
-## Structure du repo
+1. **Data:** S&P 500 daily closes, January 2000 to October 2026 (`yfinance`)
+2. **Target:** standard deviation of the next 5 daily returns
+3. **Split:** train 2000 to 2019, test 2020 to 2026 (COVID included), never shuffled
+4. **Models:** baseline, GARCH(1,1), one-layer LSTM reading the last 20 returns
+5. **Comparison:** same dates for every model, MAE, RMSE and Diebold-Mariano test
 
-\`\`\`
-VolCast/
-├── src/
-│   ├── data_prep.py      # téléchargement, rendements, volatilité, split, fenêtres
-│   ├── models.py          # baseline naïve, GARCH(1,1), LSTM (PyTorch)
-│   └── evaluate.py        # métriques, test de Diebold-Mariano
-├── volcast.ipynb          # notebook d'exploration complet, phase par phase
-├── run_pipeline.py        # reproduit tout le pipeline en une commande
-├── requirements.txt
-├── REPORT.md               # rapport détaillé
-└── README.md
-\`\`\`
+## Run it
 
-## Installation
-
-\`\`\`bash
-git clone https://github.com/<ton-user>/VolCast.git
-cd VolCast
+```bash
 python -m venv .venv
-.venv\\Scripts\\activate
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-\`\`\`
 
-## Utilisation
+python run_pipeline.py            # the results above
+python run_pipeline.py 1          # another random seed for the LSTM
+python tests/check_evaluation.py
+```
 
-\`\`\`bash
-python run_pipeline.py
-\`\`\`
+## Limits
 
-## Stack
+- The LSTM only sees past returns: no volume, no VIX, and no hyperparameter tuning. A richer one could do better.
+- The test period mixes very different markets (COVID, 2022 inflation) in a single score.
+- GARCH parameters stay fixed after 2019. Re-estimating them over time would be more realistic.
 
-Python · yfinance · pandas / numpy · PyTorch · arch (GARCH) · scikit-learn · matplotlib
+## Files
 
-## Licence
+| File | Content |
+|---|---|
+| `run_pipeline.py` | Runs everything |
+| `src/` | Data preparation, models, evaluation |
+| `REPORT.md` | Detailed report, in French |
+| `volcast.ipynb` | First exploration, in French. It still shows the old numbers, before the two fixes |
 
-MIT — voir [\`LICENSE\`](LICENSE)
+## License
+
+MIT, see [LICENSE](LICENSE)
